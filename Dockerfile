@@ -11,7 +11,8 @@ COPY reservation-service reservation-service
 COPY payment-service payment-service
 COPY refund-function refund-function
 COPY api-gateway api-gateway
-RUN --mount=type=cache,target=/root/.m2 mvn -B -q package -DskipTests
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    mvn -B -q package -DskipTests -Dmaven.wagon.http.retryHandler.count=3
 
 FROM eclipse-temurin:21-jre-alpine
 ARG MODULE
