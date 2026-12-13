@@ -124,3 +124,11 @@ docker-compose.yml    Tek komutla dağıtım
 ## Teknolojiler
 
 Java 21, Spring Boot 3.5, Spring Cloud 2025.0 (Gateway, Function), Spring Security (OAuth2 Resource Server, HS256 JWT), Spring Data JPA, PostgreSQL 16, RabbitMQ 4, Loki + Grafana, Docker Compose, Postman / Newman, GitHub Actions.
+
+## Ekran görüntüleri ve rapor
+
+Arayüz ekran görüntüleri `docs/screenshots/`, proje raporu `docs/rapor/` klasöründedir.
+
+| Başarılı Saga | Ödeme hatası → telafi | Yönetim paneli |
+|---|---|---|
+| ![](docs/screenshots/04-saga-onaylandi.png) | ![](docs/screenshots/05-saga-telafi.png) | ![](docs/screenshots/11-yonetim-paneli.png) |
