@@ -1,0 +1,31 @@
+@startuml saga-success
+autonumber
+actor Müşteri as U
+participant "API Gateway" as GW
+participant "reservation-service\n(orkestratör)" as RES
+participant "room-service" as ROOM
+queue "RabbitMQ" as MQ
+participant "payment-service" as PAY
+U -> GW : POST /api/v1/reservations (JWT)
+GW -> RES : yönlendir + X-Correlation-Id
+RES -> ROOM : GET /internal/rooms/{id}/quote (senkron)
+ROOM --> RES : available=true, totalPrice
+RES -> RES : Reservation kaydı = PENDING
+RES -> MQ : room.hold
+RES --> GW : 202 Accepted (PENDING)
+GW --> U : 202 + Location
+MQ -> ROOM : room.hold
+ROOM -> ROOM : room_nights INSERT\n(UNIQUE room_id+night_date)
+ROOM -> MQ : room.hold.result (success)
+MQ -> RES : room.hold.result
+RES -> RES : ROOM_HELD
+RES -> MQ : payment.charge
+MQ -> PAY : payment.charge
+PAY -> PAY : tahsilat (COMPLETED)
+PAY -> MQ : payment.result (success)
+MQ -> RES : payment.result
+RES -> RES : CONFIRMED
+U -> GW : GET /api/v1/reservations/{id} (yoklama)
+GW -> RES
+RES --> U : CONFIRMED + Saga adımları
+@enduml

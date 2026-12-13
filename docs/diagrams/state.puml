@@ -1,0 +1,16 @@
+@startuml state
+hide empty description
+[*] --> PENDING : POST /reservations\n(senkron müsaitlik kontrolü geçti)
+PENDING --> ROOM_HELD : room.hold.result\n[başarılı]
+PENDING --> REJECTED : room.hold.result\n[tarih çakışması]
+ROOM_HELD --> CONFIRMED : payment.result\n[başarılı]
+ROOM_HELD --> PAYMENT_FAILED : payment.result [başarısız]\n/ telafi: room.release
+CONFIRMED --> CANCELLATION_PENDING : POST /cancel\n/ refund-function ile iade hesabı
+CANCELLATION_PENDING --> CANCELLED : payment.refund.result [başarılı]\n/ room.release
+CANCELLATION_PENDING --> CONFIRMED : payment.refund.result\n[başarısız]
+CONFIRMED --> COMPLETED : POST /complete\n(ADMIN, çıkış)
+REJECTED --> [*]
+PAYMENT_FAILED --> [*]
+CANCELLED --> [*]
+COMPLETED --> [*]
+@enduml

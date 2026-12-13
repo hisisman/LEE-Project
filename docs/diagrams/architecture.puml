@@ -1,0 +1,46 @@
+@startuml architecture
+skinparam componentStyle rectangle
+skinparam nodesep 40
+skinparam ranksep 60
+actor Kullanıcı as U
+node "Web Arayüzü\nnginx :3000 (HTML/JS)" as FE
+node "API Gateway :8080\nSpring Cloud Gateway\nJWT doğrulama · Korelasyon ID · CORS" as GW
+rectangle "Servisler (her biri ayrı konteyner)" as SVC {
+  component "auth-service :8081" as AUTH
+  component "room-service :8082" as ROOM
+  component "reservation-service :8083\n(Saga orkestratörü)" as RES
+  component "payment-service :8084" as PAY
+  component "refund-function :8085\n«serverless»" as FN
+}
+database "auth_db" as DBA
+database "room_db" as DBR
+database "reservation_db" as DBS
+database "payment_db" as DBP
+queue "RabbitMQ\notel.exchange (topic)" as MQ
+rectangle "Gözlemlenebilirlik" {
+  node "Loki" as LOKI
+  node "Grafana :3001" as GRAF
+}
+node "Swagger UI :8090\n(api-specs/*.yaml)" as SW
+
+U --> FE
+U ..> SW
+FE --> GW : REST/JSON (yalnızca gateway)
+GW --> AUTH
+GW --> ROOM
+GW --> RES
+GW --> PAY
+GW --> FN
+RES -right-> ROOM : senkron REST\n(fiyat/müsaitlik)
+RES --> FN : senkron REST\n(iade hesabı)
+RES --> MQ : komutlar / sonuçlar
+ROOM --> MQ
+PAY --> MQ
+AUTH --> DBA
+ROOM --> DBR
+RES --> DBS
+PAY --> DBP
+SVC ..> LOKI : JSON loglar\n(correlationId)
+GW ..> LOKI
+GRAF -left-> LOKI
+@enduml

@@ -1,0 +1,30 @@
+@startuml saga-compensation
+autonumber
+actor Müşteri as U
+participant "reservation-service\n(orkestratör)" as RES
+participant "room-service" as ROOM
+queue "RabbitMQ" as MQ
+participant "payment-service" as PAY
+U -> RES : POST /reservations (kart 4000...0002)
+RES -> RES : PENDING
+RES --> U : 202 Accepted
+RES -> MQ : room.hold
+MQ -> ROOM : room.hold
+ROOM -> ROOM : geceleri tut
+ROOM -> MQ : room.hold.result (success)
+MQ -> RES : room.hold.result
+RES -> RES : ROOM_HELD
+RES -> MQ : payment.charge
+MQ -> PAY : payment.charge
+PAY -> PAY : kart reddedildi (FAILED)
+PAY -> MQ : payment.result (success=false)
+MQ -> RES : payment.result
+group #FFE0E0 Telafi (compensation)
+  RES -> MQ : room.release
+  MQ -> ROOM : room.release
+  ROOM -> ROOM : DELETE room_nights\nWHERE reservation_id = ?
+end
+RES -> RES : PAYMENT_FAILED\n(saga_events: COMPENSATION_ROOM_RELEASE)
+U -> RES : GET /reservations/{id}
+RES --> U : PAYMENT_FAILED + "oda serbest bırakıldı"
+@enduml

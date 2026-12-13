@@ -1,0 +1,26 @@
+@startuml saga-cancel
+autonumber
+actor Müşteri as U
+participant "reservation-service" as RES
+participant "refund-function\n«serverless»" as FN
+queue "RabbitMQ" as MQ
+participant "payment-service" as PAY
+participant "room-service" as ROOM
+U -> RES : POST /reservations/{id}/cancel
+RES -> FN : POST /calculateRefund (senkron)
+FN --> RES : refundRate=%50, refundAmount
+RES -> RES : CANCELLATION_PENDING
+RES --> U : 202 Accepted (iade önizlemesi)
+RES -> MQ : payment.refund
+MQ -> PAY : payment.refund
+PAY -> PAY : kısmi iade (PARTIALLY_REFUNDED)
+PAY -> MQ : payment.refund.result
+MQ -> RES : payment.refund.result
+alt iade başarılı
+  RES -> MQ : room.release
+  MQ -> ROOM : geceleri serbest bırak
+  RES -> RES : CANCELLED
+else iade başarısız
+  RES -> RES : CONFIRMED (rezervasyon geçerli kalır)
+end
+@enduml

@@ -1,0 +1,34 @@
+@startuml use-case
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+actor "Misafir\n(ziyaretçi)" as G
+actor "Müşteri\n(CUSTOMER)" as C
+actor "Otel Yöneticisi\n(ADMIN)" as A
+actor "Ödeme Sağlayıcı\n(simüle)" as P
+G <|-- C
+rectangle "Otel Rezervasyon Sistemi" {
+  usecase "UC1 Kayıt ol / Giriş yap" as UC1
+  usecase "UC2 Müsait odaları ara\n(tarih aralığı, kişi)" as UC2
+  usecase "UC3 Rezervasyon yap\n(oda tut + ödeme)" as UC3
+  usecase "UC4 Rezervasyonlarımı görüntüle\n(Saga durumu)" as UC4
+  usecase "UC5 Rezervasyonu iptal et\n(kısmi iade)" as UC5
+  usecase "UC6 Odaları yönet" as UC6
+  usecase "UC7 Rezervasyonları izle /\nçıkış işlemi" as UC7
+  usecase "UC8 Kullanıcı rollerini yönet" as UC8
+  usecase "Ödeme başarısızsa\nodayı serbest bırak" as COMP
+  usecase "İade tutarını hesapla\n(iptal politikası)" as CALC
+}
+G --> UC1
+G --> UC2
+C --> UC3
+C --> UC4
+C --> UC5
+A --> UC6
+A --> UC7
+A --> UC8
+UC3 ..> COMP : <<extend>>
+UC5 ..> CALC : <<include>>
+UC3 --> P
+UC5 --> P
+@enduml
