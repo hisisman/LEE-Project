@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: reservation-service API
+  version: 1.0.0
+  description: |
+    Rezervasyon yaşam döngüsü ve Saga orkestratörü.
+    Oluşturma ve iptal işlemleri asenkron yürütüldüğü için **202 Accepted** döner; sonuç
+    GET /api/v1/reservations/{id} ile (events alanındaki Saga günlüğü dahil) izlenir.
+
+    Durumlar: PENDING → ROOM_HELD → CONFIRMED → (CANCELLATION_PENDING → CANCELLED | COMPLETED);
+    PENDING → REJECTED (oda dolu); ROOM_HELD → PAYMENT_FAILED (ödeme başarısız, telafi: oda serbest).
+
+    Asenkron arayüz (RabbitMQ, exchange otel.exchange):
+    yayınlar room.hold, payment.charge, room.release, payment.refund;
+    tüketir room.hold.result, payment.result, payment.refund.result.
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (tüm istekler buradan geçer)
+security: [{ bearerAuth: [] }]
+tags:
+  - name: Reservations
+  - name: Admin
+paths:
+  /api/v1/reservations:
+    post:
+      tags: [Reservations]
+      summary: Rezervasyon oluştur (Saga'yı başlatır)
+      parameters: [{ $ref: "#/components/parameters/CorrelationId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreateReservationRequest" } } }
+      responses:
+        "202":
+          description: Kabul edildi, Saga asenkron devam ediyor (status=PENDING)
+          headers: { Location: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Reservation" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { description: Bağımlı servis yanıt vermiyor, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+    get:
+      tags: [Reservations]
+      summary: Rezervasyonları listele (müşteri kendi, ADMIN tümü)
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/Status" }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Reservation" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/reservations/{id}:
+    get:
+      tags: [Reservations]
+      summary: Rezervasyon detayı ve Saga günlüğü
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Reservation" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/reservations/{id}/cancel:
+    post:
+      tags: [Reservations]
+      summary: Rezervasyonu iptal et (iptal politikasına göre kısmi iade)
+      description: İade tutarı serverless refund-function ile senkron hesaplanır, iade ve oda serbest bırakma asenkron yürür.
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
+      responses:
+        "202": { description: İptal başladı, content: { application/json: { schema: { $ref: "#/components/schemas/CancelResponse" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/reservations/{id}/complete:
+    post:
+      tags: [Admin]
+      summary: Konaklamayı tamamla / çıkış yap (ADMIN)
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Reservation" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/reservations/stats:
+    get:
+      tags: [Admin]
+      summary: Durum bazında sayılar ve gelir (ADMIN)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  byStatus: { type: object, additionalProperties: { type: integer } }
+                  confirmedRevenue: { type: number }
+                  refundedTotal: { type: number }
+        "403": { $ref: "#/components/responses/Forbidden" }
+components:
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: İstek takibi için korelasyon ID. Gönderilmezse gateway üretir ve yanıtta döner.
+      schema: { type: string }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Geçersiz girdi
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: JWT yok veya geçersiz
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Rol yetkisi yok
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: Kaynak bulunamadı
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Conflict:
+      description: İş kuralı çakışması
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      description: RFC 7807 Problem Details - tüm servislerde ortak hata formatı
+      properties:
+        type: { type: string, format: uri, example: "https://otel.local/errors/validation-error" }
+        title: { type: string, example: Bad Request }
+        status: { type: integer, example: 400 }
+        detail: { type: string, example: İstek doğrulamadan geçemedi }
+        instance: { type: string, example: /api/v1/reservations }
+        code: { type: string, example: VALIDATION_ERROR }
+        correlationId: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        errors:
+          type: object
+          additionalProperties: { type: string }
+    Status:
+      type: string
+      enum: [PENDING, ROOM_HELD, CONFIRMED, REJECTED, PAYMENT_FAILED, CANCELLATION_PENDING, CANCELLED, COMPLETED]
+    CreateReservationRequest:
+      type: object
+      required: [roomId, checkIn, checkOut, guests, cardNumber]
+      properties:
+        roomId: { type: integer, format: int64, example: 2 }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        guests: { type: integer, minimum: 1, maximum: 10, example: 2 }
+        cardNumber:
+          type: string
+          pattern: '^\d{16}$'
+          example: "4111111111111111"
+          description: "Simülasyon: 4000000000000002 her zaman reddedilir (telafi senaryosu)."
+    SagaEvent:
+      type: object
+      properties:
+        step: { type: string, example: COMPENSATION_ROOM_RELEASE }
+        outcome: { type: string, enum: [OK, SENT, FAILED, COMPENSATED] }
+        message: { type: string }
+        correlationId: { type: string }
+        createdAt: { type: string, format: date-time }
+    Reservation:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        userEmail: { type: string }
+        roomId: { type: integer, format: int64 }
+        roomNumber: { type: string }
+        checkIn: { type: string, format: date }
+        checkOut: { type: string, format: date }
+        guests: { type: integer }
+        nights: { type: integer }
+        totalAmount: { type: number }
+        status: { $ref: "#/components/schemas/Status" }
+        failureReason: { type: string, nullable: true }
+        paymentId: { type: integer, nullable: true }
+        refundAmount: { type: number, nullable: true }
+        refundRate: { type: integer, nullable: true }
+        cardLast4: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        events:
+          type: array
+          nullable: true
+          items: { $ref: "#/components/schemas/SagaEvent" }
+    CancelResponse:
+      type: object
+      properties:
+        reservationId: { type: integer }
+        status: { type: string, example: CANCELLATION_PENDING }
+        totalAmount: { type: number }
+        refundRate: { type: integer, example: 50 }
+        refundAmount: { type: number }
+        daysBeforeCheckIn: { type: integer }
+        rule: { type: string }

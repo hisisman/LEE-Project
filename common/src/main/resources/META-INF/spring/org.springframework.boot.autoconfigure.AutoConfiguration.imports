@@ -1,0 +1,3 @@
+com.otel.common.web.WebAutoConfiguration
+com.otel.common.security.SecurityAutoConfiguration
+com.otel.common.messaging.MessagingAutoConfiguration

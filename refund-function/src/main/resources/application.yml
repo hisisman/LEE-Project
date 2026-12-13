@@ -1,0 +1,16 @@
+server:
+  port: 8085
+spring:
+  application:
+    name: refund-function
+  cloud:
+    function:
+      definition: calculateRefund;refundPolicy
+app:
+  loki:
+    url: ${LOKI_URL:}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

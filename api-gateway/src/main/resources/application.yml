@@ -1,0 +1,60 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origin-patterns: "*"
+                allowed-methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+                allowed-headers: "*"
+                exposed-headers: [X-Correlation-Id, Location]
+                max-age: 3600
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials Vary X-Correlation-Id, RETAIN_FIRST
+          routes:
+            - id: auth-service
+              uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/users/**
+            - id: room-service
+              uri: ${ROOM_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/rooms/**,/api/v2/rooms/**
+            - id: reservation-service
+              uri: ${RESERVATION_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/reservations/**
+            - id: payment-service
+              uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              predicates:
+                - Path=/api/v1/payments/**
+            - id: refund-function-calculate
+              uri: ${REFUND_FUNCTION_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/refunds/calculate
+                - Method=POST
+              filters:
+                - SetPath=/calculateRefund
+            - id: refund-function-policy
+              uri: ${REFUND_FUNCTION_URL:http://localhost:8085}
+              predicates:
+                - Path=/api/v1/refunds/policy
+                - Method=GET
+              filters:
+                - SetPath=/refundPolicy
+app:
+  jwt:
+    secret: ${JWT_SECRET:otel-rezervasyon-cok-gizli-anahtar-en-az-32-byte!}
+  loki:
+    url: ${LOKI_URL:}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway

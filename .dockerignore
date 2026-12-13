@@ -1,0 +1,8 @@
+**/target
+.git
+.github
+frontend
+postman
+docs
+api-specs
+infra

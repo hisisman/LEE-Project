@@ -1,0 +1,151 @@
+openapi: 3.0.3
+info:
+  title: auth-service API
+  version: 1.0.0
+  description: Kullanıcı kaydı, giriş ve JWT üretimi. Roller CUSTOMER ve ADMIN.
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (tüm istekler buradan geçer)
+tags:
+  - name: Auth
+  - name: Users
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Yeni müşteri kaydı
+      parameters: [{ $ref: "#/components/parameters/CorrelationId" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RegisterRequest" } } }
+      responses:
+        "201":
+          description: Kullanıcı oluşturuldu
+          headers: { Location: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Giriş yap ve JWT al
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LoginRequest" } } }
+      responses:
+        "200":
+          description: Başarılı giriş
+          content: { application/json: { schema: { $ref: "#/components/schemas/TokenResponse" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Oturumdaki kullanıcı
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/users:
+    get:
+      tags: [Users]
+      summary: Tüm kullanıcılar (ADMIN)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/v1/users/{id}/role:
+    patch:
+      tags: [Users]
+      summary: Kullanıcı rolünü değiştir (ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties: { role: { type: string, enum: [CUSTOMER, ADMIN] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: İstek takibi için korelasyon ID. Gönderilmezse gateway üretir ve yanıtta döner.
+      schema: { type: string }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Geçersiz girdi
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: JWT yok veya geçersiz
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Rol yetkisi yok
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: Kaynak bulunamadı
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Conflict:
+      description: İş kuralı çakışması
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      description: RFC 7807 Problem Details - tüm servislerde ortak hata formatı
+      properties:
+        type: { type: string, format: uri, example: "https://otel.local/errors/validation-error" }
+        title: { type: string, example: Bad Request }
+        status: { type: integer, example: 400 }
+        detail: { type: string, example: İstek doğrulamadan geçemedi }
+        instance: { type: string, example: /api/v1/reservations }
+        code: { type: string, example: VALIDATION_ERROR }
+        correlationId: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        errors:
+          type: object
+          additionalProperties: { type: string }
+    RegisterRequest:
+      type: object
+      required: [email, password, fullName]
+      properties:
+        email: { type: string, format: email, example: ali@ornek.com }
+        password: { type: string, minLength: 6, maxLength: 64, example: Sifre123! }
+        fullName: { type: string, maxLength: 100, example: Ali Yılmaz }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: musteri@otel.com }
+        password: { type: string, example: Musteri123! }
+    User:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        email: { type: string }
+        fullName: { type: string }
+        role: { type: string, enum: [CUSTOMER, ADMIN] }
+        createdAt: { type: string, format: date-time }
+    TokenResponse:
+      type: object
+      properties:
+        accessToken: { type: string, description: "HS256 JWT; talepler: sub, email, name, role" }
+        tokenType: { type: string, example: Bearer }
+        expiresIn: { type: integer, example: 7200 }
+        user: { $ref: "#/components/schemas/User" }

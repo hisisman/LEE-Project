@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ortak log yapılandırması: konsol + merkezi log (Grafana Loki). Her satırda korelasyon ID'si bulunur. -->
+<configuration>
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="app"/>
+    <springProperty scope="context" name="LOKI_URL" source="app.loki.url" defaultValue=""/>
+
+    <property name="LOG_PATTERN"
+              value="%d{HH:mm:ss.SSS} %-5level [${APP_NAME}] [cid=%X{correlationId:-}] %logger{30} - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${LOG_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+
+    <if condition='!property("LOKI_URL").isEmpty()'>
+        <then>
+            <appender name="LOKI" class="com.github.loki4j.logback.Loki4jAppender">
+                <http>
+                    <url>${LOKI_URL}</url>
+                </http>
+                <format>
+                    <label>
+                        <pattern>app=${APP_NAME},level=%level</pattern>
+                        <readMarkers>true</readMarkers>
+                    </label>
+                    <message>
+                        <pattern>{"ts":"%d{yyyy-MM-dd'T'HH:mm:ss.SSSZ}","level":"%level","app":"${APP_NAME}","correlationId":"%X{correlationId:-}","logger":"%logger{30}","msg":"%replace(%msg){'"','\\"'}"}</pattern>
+                    </message>
+                </format>
+            </appender>
+            <root level="INFO">
+                <appender-ref ref="LOKI"/>
+            </root>
+        </then>
+    </if>
+</configuration>

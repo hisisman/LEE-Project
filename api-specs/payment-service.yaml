@@ -1,0 +1,99 @@
+openapi: 3.0.3
+info:
+  title: payment-service API
+  version: 1.0.0
+  description: |
+    Simüle ödeme ve iade. Tahsilat ve iade yalnızca RabbitMQ komutlarıyla (payment.charge, payment.refund) tetiklenir;
+    sonuçlar payment.result ve payment.refund.result olarak yayınlanır. HTTP arayüzü sorgulama içindir.
+    Bir rezervasyon için tek ödeme kaydı tutulur (idempotency).
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (tüm istekler buradan geçer)
+security: [{ bearerAuth: [] }]
+tags: [{ name: Payments }]
+paths:
+  /api/v1/payments:
+    get:
+      tags: [Payments]
+      summary: Ödemeleri listele (müşteri kendi, ADMIN tümü)
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Payment" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/payments/{id}:
+    get:
+      tags: [Payments]
+      summary: Ödeme detayı
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer, format: int64 } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/payments/by-reservation/{reservationId}:
+    get:
+      tags: [Payments]
+      summary: Rezervasyona ait ödeme
+      parameters: [{ name: reservationId, in: path, required: true, schema: { type: integer, format: int64 } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: İstek takibi için korelasyon ID. Gönderilmezse gateway üretir ve yanıtta döner.
+      schema: { type: string }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Geçersiz girdi
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: JWT yok veya geçersiz
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Rol yetkisi yok
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: Kaynak bulunamadı
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Conflict:
+      description: İş kuralı çakışması
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      description: RFC 7807 Problem Details - tüm servislerde ortak hata formatı
+      properties:
+        type: { type: string, format: uri, example: "https://otel.local/errors/validation-error" }
+        title: { type: string, example: Bad Request }
+        status: { type: integer, example: 400 }
+        detail: { type: string, example: İstek doğrulamadan geçemedi }
+        instance: { type: string, example: /api/v1/reservations }
+        code: { type: string, example: VALIDATION_ERROR }
+        correlationId: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        errors:
+          type: object
+          additionalProperties: { type: string }
+    Payment:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        reservationId: { type: integer, format: int64 }
+        userId: { type: integer, format: int64 }
+        amount: { type: number }
+        refundedAmount: { type: number }
+        status: { type: string, enum: [COMPLETED, FAILED, PARTIALLY_REFUNDED, REFUNDED] }
+        cardLast4: { type: string }
+        failureReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

@@ -1,0 +1,33 @@
+server:
+  port: 8082
+spring:
+  application:
+    name: room-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/room_db}
+    username: ${DB_USER:otel}
+    password: ${DB_PASSWORD:otel}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: 5672
+    username: ${RABBIT_USER:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    listener:
+      simple:
+        default-requeue-rejected: false
+app:
+  jwt:
+    secret: ${JWT_SECRET:otel-rezervasyon-cok-gizli-anahtar-en-az-32-byte!}
+  security:
+    public-get-paths: /api/v1/rooms,/api/v1/rooms/*,/api/v1/rooms/*/quote,/api/v2/rooms
+  loki:
+    url: ${LOKI_URL:}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -1,0 +1,107 @@
+openapi: 3.0.3
+info:
+  title: refund-function (serverless) API
+  version: 1.0.0
+  description: |
+    Durumsuz serverless fonksiyon (Spring Cloud Function). İptal politikası:
+    girişe ≥7 gün → %100, 3-6 gün → %50, <3 gün → %0 iade.
+    Gateway yolları: POST /api/v1/refunds/calculate → /calculateRefund, GET /api/v1/refunds/policy → /refundPolicy.
+    AWS Lambda handler: org.springframework.cloud.function.adapter.aws.FunctionInvoker
+servers:
+  - url: http://localhost:8080
+    description: API Gateway (tüm istekler buradan geçer)
+tags: [{ name: Refund }]
+paths:
+  /api/v1/refunds/calculate:
+    post:
+      tags: [Refund]
+      summary: İade tutarını hesapla
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [totalAmount, checkIn]
+              properties:
+                reservationId: { type: integer, nullable: true }
+                totalAmount: { type: number, example: 3600 }
+                checkIn: { type: string, format: date }
+                cancellationDate: { type: string, format: date, nullable: true, description: "Boşsa bugün" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reservationId: { type: integer, nullable: true }
+                  daysBeforeCheckIn: { type: integer }
+                  refundRate: { type: integer, enum: [0, 50, 100] }
+                  refundAmount: { type: number }
+                  rule: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/refunds/policy:
+    get:
+      tags: [Refund]
+      summary: İptal politikası kademeleri
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    minDaysBefore: { type: integer }
+                    refundRate: { type: integer }
+                    description: { type: string }
+components:
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: İstek takibi için korelasyon ID. Gönderilmezse gateway üretir ve yanıtta döner.
+      schema: { type: string }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Geçersiz girdi
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: JWT yok veya geçersiz
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Rol yetkisi yok
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: Kaynak bulunamadı
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Conflict:
+      description: İş kuralı çakışması
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      description: RFC 7807 Problem Details - tüm servislerde ortak hata formatı
+      properties:
+        type: { type: string, format: uri, example: "https://otel.local/errors/validation-error" }
+        title: { type: string, example: Bad Request }
+        status: { type: integer, example: 400 }
+        detail: { type: string, example: İstek doğrulamadan geçemedi }
+        instance: { type: string, example: /api/v1/reservations }
+        code: { type: string, example: VALIDATION_ERROR }
+        correlationId: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        errors:
+          type: object
+          additionalProperties: { type: string }

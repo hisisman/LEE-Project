@@ -1,0 +1,199 @@
+# Tek komutla çalıştırma:  docker compose up -d --build
+name: otel-rezervasyon
+
+x-db: &db
+  image: postgres:16-alpine
+  environment: &dbenv
+    POSTGRES_USER: otel
+    POSTGRES_PASSWORD: otel
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U otel"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+  restart: unless-stopped
+
+x-service: &service
+  restart: unless-stopped
+  environment: &svcenv
+    JWT_SECRET: ${JWT_SECRET:-otel-rezervasyon-cok-gizli-anahtar-en-az-32-byte!}
+    RABBIT_HOST: rabbitmq
+    LOKI_URL: http://loki:3100/loki/api/v1/push
+    DB_USER: otel
+    DB_PASSWORD: otel
+
+services:
+  # ---------------------------------------------------------------- Altyapı
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"   # Yönetim arayüzü (guest/guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.4.2
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    ports:
+      - "3001:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- Veritabanları (her servise ayrı)
+  auth-db:
+    <<: *db
+    environment:
+      <<: *dbenv
+      POSTGRES_DB: auth_db
+  room-db:
+    <<: *db
+    environment:
+      <<: *dbenv
+      POSTGRES_DB: room_db
+  reservation-db:
+    <<: *db
+    environment:
+      <<: *dbenv
+      POSTGRES_DB: reservation_db
+  payment-db:
+    <<: *db
+    environment:
+      <<: *dbenv
+      POSTGRES_DB: payment_db
+
+  # ---------------------------------------------------------------- Servisler
+  auth-service:
+    <<: *service
+    build: { context: ., args: { MODULE: auth-service } }
+    image: otel/auth-service:latest
+    environment:
+      <<: *svcenv
+      DB_URL: jdbc:postgresql://auth-db:5432/auth_db
+    depends_on:
+      auth-db: { condition: service_healthy }
+    healthcheck: &hc
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  room-service:
+    <<: *service
+    build: { context: ., args: { MODULE: room-service } }
+    image: otel/room-service:latest
+    environment:
+      <<: *svcenv
+      DB_URL: jdbc:postgresql://room-db:5432/room_db
+    depends_on:
+      room-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
+
+  reservation-service:
+    <<: *service
+    build: { context: ., args: { MODULE: reservation-service } }
+    image: otel/reservation-service:latest
+    environment:
+      <<: *svcenv
+      DB_URL: jdbc:postgresql://reservation-db:5432/reservation_db
+      ROOM_SERVICE_URL: http://room-service:8082
+      REFUND_FUNCTION_URL: http://refund-function:8085
+    depends_on:
+      reservation-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q UP"]
+
+  payment-service:
+    <<: *service
+    build: { context: ., args: { MODULE: payment-service } }
+    image: otel/payment-service:latest
+    environment:
+      <<: *svcenv
+      DB_URL: jdbc:postgresql://payment-db:5432/payment_db
+    depends_on:
+      payment-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health | grep -q UP"]
+
+  # Serverless fonksiyon (durumsuz; AWS Lambda'ya aynı jar ile dağıtılabilir)
+  refund-function:
+    <<: *service
+    build: { context: ., args: { MODULE: refund-function } }
+    image: otel/refund-function:latest
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health | grep -q UP"]
+
+  api-gateway:
+    <<: *service
+    build: { context: ., args: { MODULE: api-gateway } }
+    image: otel/api-gateway:latest
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *svcenv
+      AUTH_SERVICE_URL: http://auth-service:8081
+      ROOM_SERVICE_URL: http://room-service:8082
+      RESERVATION_SERVICE_URL: http://reservation-service:8083
+      PAYMENT_SERVICE_URL: http://payment-service:8084
+      REFUND_FUNCTION_URL: http://refund-function:8085
+    depends_on:
+      auth-service: { condition: service_healthy }
+      room-service: { condition: service_healthy }
+      reservation-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+      refund-function: { condition: service_healthy }
+    healthcheck:
+      <<: *hc
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+
+  # ---------------------------------------------------------------- Arayüz ve dokümantasyon
+  frontend:
+    image: nginx:1.27-alpine
+    ports:
+      - "3000:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    depends_on:
+      - api-gateway
+    restart: unless-stopped
+
+  swagger-ui:
+    image: swaggerapi/swagger-ui:v5.18.2
+    ports:
+      - "8090:8080"
+    environment:
+      URLS: >-
+        [{"url":"/specs/auth-service.yaml","name":"auth-service"},
+         {"url":"/specs/room-service.yaml","name":"room-service"},
+         {"url":"/specs/reservation-service.yaml","name":"reservation-service"},
+         {"url":"/specs/payment-service.yaml","name":"payment-service"},
+         {"url":"/specs/refund-function.yaml","name":"refund-function"}]
+    volumes:
+      - ./api-specs:/usr/share/nginx/html/specs:ro
+    restart: unless-stopped

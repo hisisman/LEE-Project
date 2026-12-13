@@ -1,0 +1,42 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f5f6f8; color: #1f2933; }
+header { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: #1f3a5f; color: #fff; }
+.brand { font-weight: 600; font-size: 18px; }
+nav a, nav button { color: #fff; margin-left: 16px; text-decoration: none; background: none; border: none; cursor: pointer; font-size: 14px; }
+nav a.active { text-decoration: underline; }
+main { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+footer { text-align: center; font-size: 12px; color: #6b7280; padding: 16px; }
+h2 { margin-top: 0; }
+.card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+input, select { padding: 8px; border: 1px solid #cbd2d9; border-radius: 6px; font-size: 14px; }
+button.btn { padding: 8px 14px; border: none; border-radius: 6px; background: #1f6feb; color: #fff; cursor: pointer; font-size: 14px; }
+button.btn.secondary { background: #6b7280; }
+button.btn.danger { background: #c62828; }
+button.btn.ok { background: #2e7d32; }
+button.btn:disabled { opacity: .5; cursor: not-allowed; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e4e7eb; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #e4e7eb; }
+.s-CONFIRMED, .s-COMPLETED, .s-OK, .s-true { background: #d1f2d9; color: #1b5e20; }
+.s-PENDING, .s-ROOM_HELD, .s-CANCELLATION_PENDING, .s-SENT { background: #fff3c4; color: #8d6e00; }
+.s-REJECTED, .s-PAYMENT_FAILED, .s-FAILED, .s-false { background: #ffd6d6; color: #b71c1c; }
+.s-CANCELLED, .s-COMPENSATED { background: #e1d5f7; color: #4a148c; }
+.timeline { list-style: none; padding: 0; margin: 0; }
+.timeline li { padding: 8px 12px; border-left: 3px solid #cbd2d9; margin-left: 8px; }
+.timeline li.FAILED { border-color: #c62828; }
+.timeline li.COMPENSATED { border-color: #6a1b9a; }
+.timeline li.OK { border-color: #2e7d32; }
+.muted { color: #6b7280; font-size: 13px; }
+.result { padding: 14px; border-radius: 8px; margin: 12px 0; font-weight: 500; }
+.result.ok { background: #d1f2d9; color: #1b5e20; }
+.result.fail { background: #ffd6d6; color: #b71c1c; }
+.result.wait { background: #fff3c4; color: #8d6e00; }
+.result.comp { background: #e1d5f7; color: #4a148c; }
+.toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 18px; border-radius: 8px; background: #1f2933; color: #fff; max-width: 420px; font-size: 14px; }
+.toast.error { background: #c62828; }
+.hidden { display: none; }
+.stat { font-size: 26px; font-weight: 700; }
+code { font-size: 12px; }
